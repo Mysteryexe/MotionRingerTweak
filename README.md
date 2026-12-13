@@ -15,7 +15,7 @@ In Ring mode, it turns the ringer on after **8 seconds of moving** and goes back
 
 Needs a jailbroken iPhone on iOS 15 or newer, plus PreferenceLoader and Cephei. Respring after installing, then turn it on in TweakSettings.
 
-It uses iOS motion activity, not GPS, and pauses in Low Power Mode. No motion history is saved or sent anywhere.
+It listens for iOS activity changes and, when available, walking pause/resume events. It doesn’t poll GPS or stream step counts. Both listeners stop in Low Power Mode and when the physical switch is on Silent. No motion history is saved or sent anywhere.
 
 ## Build
 

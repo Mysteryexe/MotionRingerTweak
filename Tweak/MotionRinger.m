@@ -12,6 +12,12 @@
 #endif
 
 static CMMotionActivityManager *Motion;
+static CMPedometer *FootEvents;
+static MRSignals Signals;
+static NSTimeInterval StartedAt;
+// Volatile diagnostic counts only. Never store location, step counts or a trace.
+static NSUInteger ActivityEvents, WalkingEvents, ResumeEvents, PauseEvents;
+static NSUInteger MovingCandidates, MovingCancellations, WriteAttempts, WriteFailures;
 static dispatch_source_t PendingTimer;
 static MRGate Gate;
 static MRRingerLease Lease;
@@ -119,6 +125,9 @@ static void StopMonitoring(MRSwitch position) {
     MotionGeneration++;
     CancelTimer();
     if (!Motion) return;
+    [FootEvents stopPedometerEventUpdates];
+    FootEvents = nil;
+    Signals = (MRSignals){0};
     [Motion stopActivityUpdates];
     Motion = nil;
     Gate = (MRGate){0};
@@ -139,11 +148,11 @@ static BOOL MayContinue(void) {
 static void ArmPendingTimer(MRState observed, uint64_t generation) {
     CancelTimer();
     double remaining = MRRemainingDelay(observed == MRMoving ? MovingDelay : StillDelay,
-        NSProcessInfo.processInfo.systemUptime-PendingSince);
+        NSDate.timeIntervalSinceReferenceDate-PendingSince);
     const uint64_t thisTimer = TimerGeneration;
     PendingTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     if (!PendingTimer) { Gate.pending = MRUnknown; return; }
-    dispatch_source_set_timer(PendingTimer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(remaining*NSEC_PER_SEC)),
+    dispatch_source_set_timer(PendingTimer, dispatch_walltime(NULL, (int64_t)(remaining*NSEC_PER_SEC)),
                               DISPATCH_TIME_FOREVER, NSEC_PER_SEC);
     dispatch_source_set_event_handler(PendingTimer, ^{
         ST_ENERGY_SCOPE("MotionRinger.ApplyTransition");
@@ -167,6 +176,7 @@ static void ArmPendingTimer(MRState observed, uint64_t generation) {
             if (!activeRinger || activeRinger != ringer || IsMuted(activeRinger) != desired) {
                 // A fresh motion observation may retry; don't poll or treat
                 // a rejected write as an applied motion state.
+                WriteFailures++;
                 Gate.accepted = previous;
                 return;
             }
@@ -179,6 +189,7 @@ static void ArmPendingTimer(MRState observed, uint64_t generation) {
                 HapticsRequested++;
             }
         };
+        WriteAttempts++;
         SetMuted(ringer, desired);
         if (IsMuted(ringer) == desired) confirm();
         else {
@@ -191,19 +202,58 @@ static void ArmPendingTimer(MRState observed, uint64_t generation) {
     dispatch_resume(PendingTimer);
 }
 
-static void HandleActivity(CMMotionActivity *activity, uint64_t generation) {
-    ST_ENERGY_SCOPE("MotionRinger.HandleActivity");
-    if (!Motion || generation != MotionGeneration) return;
-    if (!MayContinue()) return;
-    MRState observed = MRClassification(activity && activity.confidence >= CMMotionActivityConfidenceMedium,
-        activity.unknown, activity.stationary, activity.walking, activity.running, activity.cycling, activity.automotive);
+static void Observe(MREvidence source, MRState observed, NSDate *date, BOOL transport, uint64_t generation) {
+    NSTimeInterval now = NSDate.timeIntervalSinceReferenceDate;
+    NSTimeInterval sample = date ? date.timeIntervalSinceReferenceDate : now;
+    if (!MRMerge(&Signals, source, sample > now ? now : sample, &observed, transport)) return;
+    MRState oldPending = Gate.pending;
     MROperation result = MRDecide(&Gate, observed);
+    if (oldPending == MRMoving && Gate.pending != MRMoving) MovingCancellations++;
     if (result == MRKeep) return;
     if (result == MRCancel) { CancelTimer(); return; }
-    PendingSince = NSProcessInfo.processInfo.systemUptime;
+    if (observed == MRMoving) MovingCandidates++;
+    PendingSince = MRStartTime(sample, StartedAt, now);
     ArmPendingTimer(observed,generation);
 }
 
+static void HandleActivity(CMMotionActivity *activity, uint64_t generation) {
+    ST_ENERGY_SCOPE("MotionRinger.HandleActivity");
+    if (!Motion || generation != MotionGeneration || !MayContinue()) return;
+    ActivityEvents++;
+    if (activity.walking || activity.running) WalkingEvents++;
+    MRState observed = MRClassification(activity && activity.confidence >= CMMotionActivityConfidenceMedium,
+        activity.unknown, activity.stationary, activity.walking, activity.running, activity.cycling, activity.automotive);
+    BOOL transport = observed == MRMoving && !(activity.walking || activity.running) &&
+                     (activity.automotive || activity.cycling);
+    Observe(MRActivity, observed, activity.startDate, transport, generation);
+}
+
+static void StartFootEvents(uint64_t generation) {
+    // Only pause/resume transitions: no continuous step stream, periodic query,
+    // accelerometer, permission request or independent timer.
+    if (!CMPedometer.isPedometerEventTrackingAvailable ||
+        CMPedometer.authorizationStatus != CMAuthorizationStatusAuthorized) return;
+    FootEvents = [CMPedometer new];
+    [FootEvents startPedometerEventUpdatesWithHandler:^(CMPedometerEvent *event, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!Motion || !FootEvents || generation != MotionGeneration) return;
+            if (error || CMPedometer.authorizationStatus != CMAuthorizationStatusAuthorized) {
+                [FootEvents stopPedometerEventUpdates];
+                FootEvents = nil;
+                Signals.footResume = false;
+                return;
+            }
+            if (!event || !MayContinue()) return;
+            if (event.type == CMPedometerEventTypeResume) {
+                ResumeEvents++;
+                Observe(MRFootResume, MRMoving, event.date, NO, generation);
+            } else if (event.type == CMPedometerEventTypePause) {
+                PauseEvents++;
+                Observe(MRFootPause, MRStill, event.date, NO, generation);
+            }
+        });
+    }];
+}
 
 static void ApplySettings(void) {
     MRSwitch position = PhysicalSwitch();
@@ -222,11 +272,13 @@ static void ApplySettings(void) {
         return;
     }
     if (Motion) return;
+    StartedAt = NSDate.timeIntervalSinceReferenceDate;
     Motion = [CMMotionActivityManager new];
     const uint64_t generation = ++MotionGeneration;
     [Motion startActivityUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMMotionActivity *activity) {
         HandleActivity(activity, generation);
     }];
+    StartFootEvents(generation);
 }
 
 static void ReloadEnabled(void) {
@@ -249,6 +301,15 @@ static void ReloadEnabled(void) {
 // Read-only, local state for verifying the tweak; never logs or stores movements.
 @interface MRMotionRingerStatus : NSObject
 + (NSInteger)physicalSwitchState;
++ (NSUInteger)activityEvents;
++ (NSUInteger)walkingEvents;
++ (NSUInteger)resumeEvents;
++ (NSUInteger)pauseEvents;
++ (NSUInteger)movingCandidates;
++ (NSUInteger)movingCancellations;
++ (NSUInteger)writeAttempts;
++ (NSUInteger)writeFailures;
++ (BOOL)hasFootEvents;
 + (BOOL)isMonitoring;
 + (NSInteger)confirmedState;
 + (NSInteger)pendingState;
@@ -260,6 +321,15 @@ static void ReloadEnabled(void) {
 @end
 @implementation MRMotionRingerStatus
 + (NSInteger)physicalSwitchState { return PhysicalSwitch(); }
++ (NSUInteger)activityEvents { return ActivityEvents; }
++ (NSUInteger)walkingEvents { return WalkingEvents; }
++ (NSUInteger)resumeEvents { return ResumeEvents; }
++ (NSUInteger)pauseEvents { return PauseEvents; }
++ (NSUInteger)movingCandidates { return MovingCandidates; }
++ (NSUInteger)movingCancellations { return MovingCancellations; }
++ (NSUInteger)writeAttempts { return WriteAttempts; }
++ (NSUInteger)writeFailures { return WriteFailures; }
++ (BOOL)hasFootEvents { return FootEvents != nil; }
 + (BOOL)isMonitoring { return Motion != nil; }
 + (NSInteger)confirmedState { return Gate.accepted; }
 + (NSInteger)pendingState { return Gate.pending; }
