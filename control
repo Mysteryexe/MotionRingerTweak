@@ -1,6 +1,6 @@
 Package: com.mystery.motionringer
 Name: MotionRinger
-Version: 0.1.6
+Version: 0.1.7
 Architecture: iphoneos-arm
 Description: Ring while moving and go silent when stationary.
 Maintainer: Mysteryexe

@@ -34,11 +34,38 @@ int main(void) {
     assert(MRDecide(&gate,MRStill)==MRKeep);
     MRRingerLease lease={0};
     MRNoteActual(&lease,true); MRNoteWrite(&lease,false);
-    assert(MRShouldRestore(lease,false) && !MRShouldRestore(lease,true));
+    assert(MRShouldRestore(lease,false,MRSwitchRing) && !MRShouldRestore(lease,true,MRSwitchRing));
+    assert(!MRShouldRestore(lease,false,MRSwitchSilent));
+    assert(!MRShouldRestore(lease,false,MRSwitchUnknown));
     MRNoteActual(&lease,true);
     assert(!lease.owns && lease.originalMuted);
     MRNoteWrite(&lease,false); MRNoteWrite(&lease,true);
     assert(!lease.owns);
-    puts("Motion classification, debounce and manual ringer ownership passed.");
+    // Disabling the tweak or entering Low Power Mode while physically silent
+    // must never restore an old Ring baseline, even if an automatic mute owns it.
+    MRRingerLease autoMute={0};
+    MRNoteActual(&autoMute,false); MRNoteWrite(&autoMute,true);
+    assert(MRShouldRestore(autoMute,true,MRSwitchRing));
+    assert(!MRShouldRestore(autoMute,true,MRSwitchSilent));
+    assert(!MRShouldRestore(autoMute,true,MRSwitchUnknown));
+    assert(MRDecodeSwitch(false,0)==MRSwitchUnknown);
+    assert(MRDecodeSwitch(false,1)==MRSwitchUnknown);
+    assert(MRDecodeSwitch(true,-1)==MRSwitchUnknown);
+    assert(MRDecodeSwitch(true,2)==MRSwitchUnknown);
+    assert(MRDecodeSwitch(true,0)==MRSwitchSilent);
+    assert(MRDecodeSwitch(true,1)==MRSwitchRing);
+    for(int low=0;low<2;low++){
+        assert(MRPolicyForSwitch(false,MRSwitchSilent,low)==MRInactive);
+        assert(MRPolicyForSwitch(false,MRSwitchRing,low)==MRInactive);
+        assert(MRPolicyForSwitch(true,MRSwitchSilent,low)==MRForceSilent);
+        assert(MRPolicyForSwitch(true,MRSwitchUnknown,low)==MRInactive);
+        assert(MRPolicyForSwitch(true,MRSwitchRing,low)==(low?MRInactive:MRTrackMotion));
+    }
+    // A software mute in Ring mode must not prevent a later movement unmute.
+    MRGate moving={.accepted=MRStill};
+    assert(MRDecide(&moving,MRMoving)==MRArm);
+    assert(MRPolicyForSwitch(true,MRSwitchRing,false)==MRTrackMotion);
+    assert(MRAccept(&moving,MRMoving));
+    puts("Motion, debounce, physical switch priority and ringer ownership passed.");
     return 0;
 }

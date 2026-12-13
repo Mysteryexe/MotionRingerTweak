@@ -3,6 +3,22 @@
 #include <stdbool.h>
 #include <math.h>
 
+// This is the physical switch, never the software ringer's mute flag.
+typedef enum { MRSwitchUnknown = -1, MRSwitchSilent = 0, MRSwitchRing = 1 } MRSwitch;
+typedef enum { MRInactive, MRForceSilent, MRTrackMotion } MRPolicy;
+
+static inline MRSwitch MRDecodeSwitch(bool available, int raw) {
+    if (!available) return MRSwitchUnknown;
+    if (raw == 0) return MRSwitchSilent;
+    return raw == 1 ? MRSwitchRing : MRSwitchUnknown;
+}
+
+static inline MRPolicy MRPolicyForSwitch(bool enabled, MRSwitch position, bool lowPower) {
+    if (!enabled) return MRInactive;
+    if (position == MRSwitchSilent) return MRForceSilent;
+    return position == MRSwitchRing && !lowPower ? MRTrackMotion : MRInactive;
+}
+
 typedef enum { MRUnknown, MRMoving, MRStill } MRState;
 typedef enum { MRKeep, MRCancel, MRArm } MROperation;
 typedef struct { MRState accepted; MRState pending; } MRGate;
@@ -64,7 +80,7 @@ static inline void MRNoteWrite(MRRingerLease *lease, bool muted) {
     lease->lastAutoMuted = muted;
     lease->owns = muted != lease->originalMuted;
 }
-static inline bool MRShouldRestore(MRRingerLease lease, bool actualMuted) {
-    return lease.owns && actualMuted == lease.lastAutoMuted;
+static inline bool MRShouldRestore(MRRingerLease lease, bool actualMuted, MRSwitch position) {
+    return position == MRSwitchRing && lease.owns && actualMuted == lease.lastAutoMuted;
 }
 #endif

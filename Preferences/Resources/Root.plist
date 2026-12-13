@@ -12,7 +12,7 @@
 			<key>label</key>
 			<string>Automatic Ringer</string>
 			<key>footerText</key>
-			<string>Changes the ringer only. Monitoring stops when off or in Low Power Mode.</string>
+			<string>Set the physical switch to Ring for automatic changes. Silent keeps the phone muted and pauses motion tracking. Low Power Mode also pauses tracking.</string>
 		</dict>
 		<dict>
 			<key>cell</key>

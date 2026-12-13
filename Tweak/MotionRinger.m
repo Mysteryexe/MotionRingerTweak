@@ -2,6 +2,9 @@
 #import <CoreMotion/CoreMotion.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <MobileGestalt/MobileGestalt.h>
+#import <substrate.h>
+#include <notify.h>
 #import "../MotionGate.h"
 #import "../MotionPreferences.h"
 #ifndef ST_ENERGY_SCOPE
@@ -18,6 +21,51 @@ static BOOL Armed, HapticsEnabled;
 static unsigned MovingDelay = 8, StillDelay = 25;
 static NSUInteger HapticsRequested;
 static NSTimeInterval PendingSince;
+static BOOL SwitchObserverReady;
+static void ApplySettings(void);
+
+static MRSwitch PhysicalSwitch(void) {
+    if (!SwitchObserverReady) return MRSwitchUnknown;
+    id app = UIApplication.sharedApplication;
+    if (![app respondsToSelector:@selector(ringerSwitchState)]) return MRSwitchUnknown;
+    int position = ((int (*)(id, SEL))objc_msgSend)(app, @selector(ringerSwitchState));
+    return MRDecodeSwitch(true, position);
+}
+
+// Observe only the physical switch callback. SpringBoard owns handling the event;
+// the software mute cache is not a substitute for the switch position.
+static void (*OriginalSwitchEvent)(id, SEL, void *);
+static void SwitchEvent(id app, SEL selector, void *event) {
+    OriginalSwitchEvent(app, selector, event);
+    if (NSThread.isMainThread) {
+        if (Armed) ApplySettings();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{ if (Armed) ApplySettings(); });
+    }
+}
+
+static void InstallSwitchObserver(void) {
+    if (SwitchObserverReady || !MGGetBoolAnswer(CFSTR("ringer-switch"))) return;
+    Class cls = NSClassFromString(@"SpringBoard");
+    Method getter = class_getInstanceMethod(cls, @selector(ringerSwitchState));
+    char type[32] = {0};
+    if (!getter || method_getNumberOfArguments(getter) != 2) return;
+    method_getReturnType(getter, type, sizeof(type));
+    if (strcmp(type, @encode(int)) != 0) return;
+    SEL selector = @selector(_handleRingerSwitchEvent:);
+    Method handler = class_getInstanceMethod(cls, selector);
+    if (!handler) {
+        selector = @selector(_ringerChanged:);
+        handler = class_getInstanceMethod(cls, selector);
+    }
+    if (!handler || method_getNumberOfArguments(handler) != 3) return;
+    method_getReturnType(handler, type, sizeof(type));
+    if (strcmp(type, @encode(void)) != 0) return;
+    method_getArgumentType(handler, 2, type, sizeof(type));
+    if (type[0] != '^') return;
+    MSHookMessageEx(cls, selector, (IMP)SwitchEvent, (IMP *)&OriginalSwitchEvent);
+    SwitchObserverReady = OriginalSwitchEvent != NULL;
+}
 
 // Resolve the exact signatures before calling private ringer methods.
 // iOS 17 uses the explicit no-feedback setter; older releases use one argument.
@@ -62,7 +110,7 @@ static void CancelTimer(void) {
     }
 }
 
-static void StopMonitoring(void) {
+static void StopMonitoring(MRSwitch position) {
     MotionGeneration++;
     CancelTimer();
     if (!Motion) return;
@@ -70,8 +118,17 @@ static void StopMonitoring(void) {
     Motion = nil;
     Gate = (MRGate){0};
     id ringer = RingerController();
-    if (ringer && MRShouldRestore(Lease, IsMuted(ringer))) SetMuted(ringer, Lease.originalMuted);
+    if (ringer && MRShouldRestore(Lease, IsMuted(ringer), position)) SetMuted(ringer, Lease.originalMuted);
     Lease = (MRRingerLease){0};
+}
+
+static BOOL MayContinue(void) {
+    if (MRPolicyForSwitch(Armed, PhysicalSwitch(), NSProcessInfo.processInfo.lowPowerModeEnabled)
+            != MRTrackMotion || CMMotionActivityManager.authorizationStatus != CMAuthorizationStatusAuthorized) {
+        ApplySettings();
+        return NO;
+    }
+    return YES;
 }
 
 static void ArmPendingTimer(MRState observed, uint64_t generation) {
@@ -87,11 +144,8 @@ static void ArmPendingTimer(MRState observed, uint64_t generation) {
         ST_ENERGY_SCOPE("MotionRinger.ApplyTransition");
         if (!Motion || MotionGeneration != generation || TimerGeneration != thisTimer) return;
         CancelTimer();
-        if (CMMotionActivityManager.authorizationStatus != CMAuthorizationStatusAuthorized ||
-            NSProcessInfo.processInfo.lowPowerModeEnabled) {
-            StopMonitoring();
-            return;
-        }
+        // Re-read at commit time: a flip during the delay must veto a stale unmute.
+        if (!MayContinue()) return;
         if (!MRAccept(&Gate, observed)) return;
         id ringer = RingerController();
         if (!ringer) return;
@@ -117,11 +171,7 @@ static void ArmPendingTimer(MRState observed, uint64_t generation) {
 static void HandleActivity(CMMotionActivity *activity, uint64_t generation) {
     ST_ENERGY_SCOPE("MotionRinger.HandleActivity");
     if (!Motion || generation != MotionGeneration) return;
-    if (CMMotionActivityManager.authorizationStatus != CMAuthorizationStatusAuthorized ||
-        NSProcessInfo.processInfo.lowPowerModeEnabled) {
-        StopMonitoring();
-        return;
-    }
+    if (!MayContinue()) return;
     MRState observed = MRClassification(activity && activity.confidence >= CMMotionActivityConfidenceMedium,
         activity.unknown, activity.stationary, activity.walking, activity.running, activity.cycling, activity.automotive);
     MROperation result = MRDecide(&Gate, observed);
@@ -133,13 +183,22 @@ static void HandleActivity(CMMotionActivity *activity, uint64_t generation) {
 
 
 static void ApplySettings(void) {
-    if (!Armed || NSProcessInfo.processInfo.lowPowerModeEnabled) {
-        StopMonitoring();
+    MRSwitch position = PhysicalSwitch();
+    MRPolicy policy = MRPolicyForSwitch(Armed, position, NSProcessInfo.processInfo.lowPowerModeEnabled);
+    if (policy != MRTrackMotion) {
+        StopMonitoring(position);
+        if (policy == MRForceSilent) {
+            id ringer = RingerController();
+            if (ringer && !IsMuted(ringer)) SetMuted(ringer, YES);
+        }
+        return;
+    }
+    if (!RingerController() || !CMMotionActivityManager.isActivityAvailable ||
+        CMMotionActivityManager.authorizationStatus != CMAuthorizationStatusAuthorized) {
+        StopMonitoring(position);
         return;
     }
     if (Motion) return;
-    if (!RingerController() || !CMMotionActivityManager.isActivityAvailable ||
-        CMMotionActivityManager.authorizationStatus != CMAuthorizationStatusAuthorized) return;
     Motion = [CMMotionActivityManager new];
     const uint64_t generation = ++MotionGeneration;
     [Motion startActivityUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMMotionActivity *activity) {
@@ -151,6 +210,7 @@ static void ReloadEnabled(void) {
     ST_ENERGY_SCOPE("MotionRinger.ReloadPreferences");
     MRSync();
     Armed = MRReadToggle(MR_ENABLED);
+    if (Armed) InstallSwitchObserver();
     HapticsEnabled = MRReadToggle(MR_HAPTICS);
     unsigned nextMoving = MRReadDelay(MR_MOVING_DELAY,MRMoving);
     unsigned nextStill = MRReadDelay(MR_STILL_DELAY,MRStill);
@@ -165,6 +225,7 @@ static void ReloadEnabled(void) {
 
 // Read-only, local state for verifying the tweak; never logs or stores movements.
 @interface MRMotionRingerStatus : NSObject
++ (NSInteger)physicalSwitchState;
 + (BOOL)isMonitoring;
 + (NSInteger)confirmedState;
 + (NSInteger)pendingState;
@@ -175,6 +236,7 @@ static void ReloadEnabled(void) {
 + (NSUInteger)hapticsRequested;
 @end
 @implementation MRMotionRingerStatus
++ (NSInteger)physicalSwitchState { return PhysicalSwitch(); }
 + (BOOL)isMonitoring { return Motion != nil; }
 + (NSInteger)confirmedState { return Gate.accepted; }
 + (NSInteger)pendingState { return Gate.pending; }
@@ -197,6 +259,13 @@ __attribute__((constructor)) static void InitializeMotionRinger(void) {
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) { ReloadEnabled(); }];
         [NSNotificationCenter.defaultCenter addObserverForName:NSProcessInfoPowerStateDidChangeNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) { ApplySettings(); }];
+        // Software ringer notifications never enable motion or change the hardware
+        // position. Only reassert an enabled physical Silent after a software unmute.
+        int token;
+        notify_register_dispatch("com.apple.springboard.ringerstate", &token, dispatch_get_main_queue(),
+            ^(__unused int note) {
+                if (Armed && PhysicalSwitch() == MRSwitchSilent) ApplySettings();
+            });
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, SettingsChanged,
             MR_CHANGED, NULL, CFNotificationSuspensionBehaviorCoalesce);
         ReloadEnabled();

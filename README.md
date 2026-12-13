@@ -2,7 +2,9 @@
 
 My phone should ring when I’m out moving around, not when I’m sitting still. That’s the tweak.
 
-It turns the ringer on after **8 seconds of moving** and goes back to silent after **25 seconds of stillness**. Walking, running, cycling and driving all count. You can change both delays and add a little haptic in **TweakSettings → MotionRinger**.
+**Your physical switch comes first.** When the orange stripe shows, MotionRinger keeps your phone silent and stops tracking motion. Flip back to Ring to resume. A phone without a detectable Ring/Silent switch stays under manual control.
+
+In Ring mode, it turns the ringer on after **8 seconds of moving** and goes back to silent after **25 seconds of stillness**. Walking, running, cycling and driving all count. You can change both delays and add a little haptic in **TweakSettings → MotionRinger**.
 
 ## Install
 
