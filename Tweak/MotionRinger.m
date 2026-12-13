@@ -91,12 +91,17 @@ static BOOL IsMuted(id ringer) {
     return ((BOOL (*)(id, SEL))objc_msgSend)(ringer, getter);
 }
 
+// Client 0 can return without changing the system ringer on iOS 17.
+// The software ringer client is accepted by SpringBoard and by observers
+// of its normal mute setter; the hardware switch is never impersonated.
+static const unsigned MRSoftwareRingerClient = 1u;
+
 static void SetMuted(id ringer, BOOL muted) {
     ST_ENERGY_SCOPE("MotionRinger.SetMuted");
     SEL modern = @selector(setRingerMuted:withFeedback:reason:clientType:);
     if ([ringer respondsToSelector:modern]) {
         ((void (*)(id, SEL, BOOL, BOOL, id, unsigned))objc_msgSend)(ringer,
-            modern, muted, NO, @"MotionRinger", 0u);
+            modern, muted, NO, @"MotionRinger", MRSoftwareRingerClient);
     } else if ([ringer respondsToSelector:@selector(setRingerMuted:)]) {
         ((void (*)(id, SEL, BOOL))objc_msgSend)(ringer, @selector(setRingerMuted:), muted);
     }
@@ -146,15 +151,25 @@ static void ArmPendingTimer(MRState observed, uint64_t generation) {
         CancelTimer();
         // Re-read at commit time: a flip during the delay must veto a stale unmute.
         if (!MayContinue()) return;
+        MRState previous = Gate.accepted;
         if (!MRAccept(&Gate, observed)) return;
         id ringer = RingerController();
-        if (!ringer) return;
+        if (!ringer) { Gate.accepted = previous; return; }
         BOOL current = IsMuted(ringer);
         BOOL desired = observed == MRStill;
         MRNoteActual(&Lease, current);
         if (current == desired) return;
-        SetMuted(ringer, desired);
-        if (IsMuted(ringer) == desired) {
+        uint64_t writeGeneration = TimerGeneration;
+        void (^confirm)(void) = ^{
+            if (!Motion || MotionGeneration != generation || TimerGeneration != writeGeneration ||
+                Gate.accepted != observed || !MayContinue()) return;
+            id activeRinger = RingerController();
+            if (!activeRinger || activeRinger != ringer || IsMuted(activeRinger) != desired) {
+                // A fresh motion observation may retry; don't poll or treat
+                // a rejected write as an applied motion state.
+                Gate.accepted = previous;
+                return;
+            }
             MRNoteWrite(&Lease, desired);
             Writes++;
             if (HapticsEnabled) {
@@ -163,6 +178,14 @@ static void ArmPendingTimer(MRState observed, uint64_t generation) {
                 [feedback impactOccurred];
                 HapticsRequested++;
             }
+        };
+        SetMuted(ringer, desired);
+        if (IsMuted(ringer) == desired) confirm();
+        else {
+            // The audio service can apply the write asynchronously. Check
+            // it once, without a repeating timer or any speculative feedback.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC),
+                           dispatch_get_main_queue(), confirm);
         }
     });
     dispatch_resume(PendingTimer);
