@@ -18,13 +18,3 @@ It uses iOS motion activity, not GPS, and pauses in Low Power Mode. No motion hi
 ## Build
 
 With Theos, the iOS 14.5 SDK and Cephei set up, run `make release-rootless` or `make release-rootful`. Run `make test` for the motion rules. The public source builds with standard preference controls if the Mysteryexe theme library isn’t installed.
-
-## Contact and support
-
-<p align="center">
-  <a href="https://mysteryexe.xyz/?motionringer"><img src="Preferences/Resources/mysteryexe.webp" width="420" alt="Contact Mysteryexe"></a><br>
-  <a href="https://mysteryexe.xyz/hub/"><img src="Preferences/Resources/hub.webp" width="420" alt="Mysteryexe Hub"></a><br>
-  <a href="https://ko-fi.com/mysteryexe"><img src="Preferences/Resources/duck.webp" width="420" alt="Support Mysteryexe on Ko-fi"></a><br>
-  <a href="https://www.paypal.me/Mysteryexe"><img src="Preferences/Resources/paypal.webp" width="420" alt="Donate via PayPal"></a><br>
-  <a href="https://havoc.app/package/reo"><img src="Preferences/Resources/reo.webp" width="420" alt="Reo on Havoc"></a>
-</p>
