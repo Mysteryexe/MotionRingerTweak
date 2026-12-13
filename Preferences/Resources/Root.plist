@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>title</key>
+	<string>MotionRinger</string>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Automatic Ringer</string>
+			<key>footerText</key>
+			<string>Changes the ringer only. Monitoring stops when off or in Low Power Mode.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>cellClass</key>
+			<string>MEXSwitchCell</string>
+			<key>label</key>
+			<string>Enable MotionRinger</string>
+			<key>description</key>
+			<string>Automatically switch between ring and silent.</string>
+			<key>iconSystemName</key>
+			<string>power</string>
+			<key>key</key>
+			<string>MotionRingerEnabled</string>
+			<key>defaults</key>
+			<string>com.mystery.motionringer</string>
+			<key>default</key>
+			<false/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Timing</string>
+			<key>footerText</key>
+			<string>Short pauses and uncertain motion won’t switch the ringer.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>MEXLabelSliderCell</string>
+			<key>label</key>
+			<string>Ring after moving</string>
+			<key>motionSliderDescription</key>
+			<string>How long you need to be moving before the ringer turns on.</string>
+			<key>key</key>
+			<string>MovingDelay</string>
+			<key>defaults</key>
+			<string>com.mystery.motionringer</string>
+			<key>default</key>
+			<integer>8</integer>
+			<key>min</key>
+			<integer>3</integer>
+			<key>max</key>
+			<integer>60</integer>
+			<key>step</key>
+			<integer>1</integer>
+			<key>cellType</key>
+			<string>seconds</string>
+			<key>showValue</key>
+			<false/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>MEXLabelSliderCell</string>
+			<key>label</key>
+			<string>Silence after stopping</string>
+			<key>motionSliderDescription</key>
+			<string>How long you need to stay still before the ringer goes silent.</string>
+			<key>key</key>
+			<string>StillDelay</string>
+			<key>defaults</key>
+			<string>com.mystery.motionringer</string>
+			<key>default</key>
+			<integer>25</integer>
+			<key>min</key>
+			<integer>8</integer>
+			<key>max</key>
+			<integer>120</integer>
+			<key>step</key>
+			<integer>1</integer>
+			<key>cellType</key>
+			<string>seconds</string>
+			<key>showValue</key>
+			<false/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Feedback</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>cellClass</key>
+			<string>MEXSwitchCell</string>
+			<key>label</key>
+			<string>Haptic on change</string>
+			<key>description</key>
+			<string>Feel a light tap when the ringer changes.</string>
+			<key>iconSystemName</key>
+			<string>waveform</string>
+			<key>key</key>
+			<string>RingerHaptic</string>
+			<key>defaults</key>
+			<string>com.mystery.motionringer</string>
+			<key>default</key>
+			<false/>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,6 @@
+.theos/
+packages/
+local.mk
+.DS_Store
+__pycache__/
+*.deb

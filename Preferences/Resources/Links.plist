@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>image</key>
+		<string>mysteryexe</string>
+		<key>title</key>
+		<string>Contact Mysteryexe</string>
+		<key>url</key>
+		<string>https://mysteryexe.xyz/?motionringer</string>
+	</dict>
+	<dict>
+		<key>image</key>
+		<string>hub</string>
+		<key>title</key>
+		<string>Mysteryexe Hub</string>
+		<key>url</key>
+		<string>https://mysteryexe.xyz/hub/</string>
+	</dict>
+	<dict>
+		<key>image</key>
+		<string>duck</string>
+		<key>title</key>
+		<string>Support Mysteryexe on Ko-fi</string>
+		<key>url</key>
+		<string>https://ko-fi.com/mysteryexe</string>
+	</dict>
+	<dict>
+		<key>image</key>
+		<string>paypal</string>
+		<key>title</key>
+		<string>Donate via PayPal</string>
+		<key>url</key>
+		<string>https://www.paypal.me/Mysteryexe</string>
+	</dict>
+	<dict>
+		<key>image</key>
+		<string>reo</string>
+		<key>title</key>
+		<string>Reo on Havoc</string>
+		<key>url</key>
+		<string>https://havoc.app/package/reo</string>
+	</dict>
+</array>
+</plist>
