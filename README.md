@@ -1,47 +1,23 @@
 # MotionRinger
 
-**Ring on the move. Quiet when still.**
+My phone should ring when I’m out moving around, not when I’m sitting still. That’s the tweak.
 
-MotionRinger turns the ringer on when you walk, run, cycle or ride in a moving car. When you stop, it gives you time to settle before switching back to silent. It doesn’t change media volume or move the physical switch.
+It turns the ringer on after **8 seconds of moving** and goes back to silent after **25 seconds of stillness**. Walking, running, cycling and driving all count. You can change both delays and add a little haptic in **TweakSettings → MotionRinger**.
 
 ## Install
 
-[Download the latest release](https://github.com/Mysteryexe/MotionRinger/releases/latest) and open **one** package in your jailbreak package manager:
+[Download MotionRinger](https://github.com/Mysteryexe/MotionRinger/releases/latest)
 
-| Jailbreak | File ending |
-| --- | --- |
-| Rootless | `_iphoneos-arm64.deb` |
-| Rootful | `_iphoneos-arm.deb` |
+- **Rootless:** pick the `iphoneos-arm64` package.
+- **Rootful:** pick the `iphoneos-arm` package.
 
-Both builds target iOS 15 or later on arm64 and arm64e. They require tweak injection, PreferenceLoader and Cephei 1.17 or later. MotionRinger stays inactive if SpringBoard lacks the required ringer controls or authorized Core Motion activity access.
+Needs a jailbroken iPhone on iOS 15 or newer, plus PreferenceLoader and Cephei. Respring after installing, then turn it on in TweakSettings.
 
-After installation, respring and enable **TweakSettings → MotionRinger**. It starts off by default.
-
-## Tune the timing
-
-| Setting | Default | Range |
-| --- | --- | --- |
-| Ring after moving | 8 seconds | 3–60 seconds |
-| Silence after stopping | 25 seconds | 8–120 seconds |
-| Haptic on change | Off | On or off |
-
-Short pauses won’t silence a call on your walk. If motion becomes uncertain, the pending change is canceled. You can still change the ringer manually: MotionRinger waits for another confirmed transition rather than continually overriding you. Turning it off restores the previous setting only if the last automatic change is still in effect.
-
-## Power and privacy
-
-MotionRinger listens for activity changes rather than sampling the accelerometer or polling location. It runs at most one one-shot timer and pauses in Low Power Mode. It doesn’t keep a motion history or send activity data anywhere. The contact and donation buttons open external sites only when tapped.
+It uses iOS motion activity, not GPS, and pauses in Low Power Mode. No motion history is saved or sent anywhere.
 
 ## Build
 
-With Theos, an iOS SDK, Cephei headers and framework stubs, Python 3.9+ and `dpkg-deb` installed:
-
-```sh
-make test
-make release-rootless
-make release-rootful
-```
-
-Set `SYSROOT` if your SDK isn’t at `$THEOS/sdks/iPhoneOS14.5.sdk`. The release targets check each package in `packages/` and print its SHA-256 digest. The published builds use the Mysteryexe preferences theme. Without the optional theme library, the same controls build with standard Preferences cells.
+With Theos, the iOS 14.5 SDK and Cephei set up, run `make release-rootless` or `make release-rootful`. Run `make test` for the motion rules. The public source builds with standard preference controls if the Mysteryexe theme library isn’t installed.
 
 ## Contact and support
 
